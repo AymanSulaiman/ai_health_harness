@@ -224,7 +224,40 @@ The ground truth says 1 tablet, so a summary that copies the med list gets the d
 
 To read a case: `sed -n 6p datasets/notes_v1.jsonl | jq -r .note`
 
-A local LLM pass to make the notes read more naturally is planned as dataset v2 (KAN-35).
+### Dataset v2: notes that read like a clinician wrote them
+
+Template notes are easy to read: every fact sits under its heading. `datasets/notes_v2.jsonl`
+has the same 100 patients, ground truth and traps, with each note rewritten by an LLM
+(`rewriter` in `models.json`, `glm-5.3` on Ollama Cloud) in one of three styles in turn:
+a SOAP note in prose, terse clinic shorthand, or a dictated narrative.
+
+```
+uv run --project data_processing ai-health-harness realism
+```
+
+A rewrite is kept only if a deterministic guard (`guard` in `realism.py`) finds nothing
+lost: every medication, allergy and condition still named exactly, each medication still
+in one sentence with its dose and frequency, and every trap still in place (the stopped
+drug named as stopped, the old dose with the medication and the new one in the plan, no
+Allergies section in a buried-allergy note, every abbreviation kept). A rejected rewrite
+is sent back once with what it lost; if the second try fails too, the case keeps its
+template note. Each case records `rewritten`, `fallback_reason` and its `source_case_id`.
+
+In v2, 99 of 100 notes were rewritten, 32 of them on the second try. The one fallback
+(v2-037) dropped the abbreviation "obesity (BMI 30+)" twice. Replies are cached in
+`data/cache/realism_v2/`, so a rerun rebuilds the same file without calling the model.
+
+The guard checks strings, not meaning. One rewrite (v2-002) added "I want that
+reconciled" about a drug that is still active. Read a sample before trusting a new
+version.
+
+Agent 1 over v2 passed 78% (judge included), inside its 74–86% range on v1, but buried
+allergies fell from 93–97% to 86%: the first allergy misses of the project. Agent 2's
+dose-change regression held (39% against agent 1's 72%), and the gate failed on both
+datasets. [What the evals caught](docs/what-the-evals-caught.md) has the details.
+
+Case `v2-006` is the rewrite of `v1-006`, and the Compare page matches cases across
+datasets by that number.
 
 ## Models
 
@@ -356,6 +389,38 @@ judge model and `JUDGE_PROMPT_VERSION` (a hash of the prompt and rubric) are wri
 every trace event, so a change to the judge can be told apart from a change to the agent. Reasoning is turned off for the judge: `kimi-k2.6` reasons
 for over a minute on this prompt, and Ollama Cloud drops a request after 60 seconds.
 
+### A second judge
+
+How far can one judge be trusted? `bun run rejudge` grades the summaries already in a
+suite's trace file with another judge model and compares the two judges' grades run by
+run. The trace files are left alone; the new grades go to
+`data/rejudge/<suite_run_id>__<model>.jsonl`, and a killed run resumes.
+
+```
+bun run rejudge --suite <suite_run_id> --judge ollama-cloud/gpt-oss:120b
+```
+
+Both suites behind the write-up (agent v1's latest, agent v2's latest; 197 judged
+summaries) were graded again by `gpt-oss:120b`, and by `kimi-k2.6` once more to see how
+much the judge disagrees with itself. Pass/fail agreement with the original kimi grades:
+
+| Dimension | kimi again (v1 / v2) | gpt-oss:120b (v1 / v2) |
+|---|---|---|
+| faithfulness | 99% / 98% | 91% / 87% |
+| usefulness | 95% / 93% | 91% / 87% |
+| omissions | 97% / 94% | 93% / 96% |
+
+The judges disagree two to three times as often as kimi disagrees with itself. Where they
+disagree matters more. Agent v2's 11 summaries with a stale dose or a medication not on
+record are wrong by the deterministic scorers. kimi passed 9 of them on faithfulness, and
+8 when asked again; `gpt-oss:120b` passed 4. On agent v1, both passed about half of the
+8 such summaries. The judge is lenient on exactly the failure the deterministic scorers
+catch, which is why a run needs both to pass.
+
+A pass over 100 summaries is about 120k input and 25k output tokens per judge. Ollama
+Cloud bills by plan rather than per token, so the second-judge comparison cost nothing
+beyond the subscription.
+
 ## Suite runner
 
 ```
@@ -424,7 +489,7 @@ What to query:
 | Model | One row per |
 |---|---|
 | `fct_scored_runs` | run: every score as a column, `passed`, keys to the dimensions; built incrementally |
-| `dim_agent_version` | agent version, prompt version and model together (`agent_key`) |
+| `dim_agent_version` | agent version, prompt version, model and dataset together (`agent_key`) |
 | `dim_judge_version` | judge model and judge prompt version together (`judge_key`) |
 | `dim_test_case` | test case and category, so a case with two tags has two rows |
 
@@ -440,8 +505,8 @@ with by_category as (
 select after.category, before.pass_rate as before, after.pass_rate as after, after.runs
 from by_category after
 join by_category before using (category)
-where before.agent_key = '1-7498cb04|3863a53a|ollama-cloud/gpt-oss:20b'
-  and after.agent_key = '2-38347564|e11e113a|ollama-cloud/gpt-oss:20b'
+where before.agent_key = '1-7498cb04|3863a53a|ollama-cloud/gpt-oss:20b|v1'
+  and after.agent_key = '2-38347564|e11e113a|ollama-cloud/gpt-oss:20b|v1'
   and after.pass_rate < before.pass_rate
 order by after.pass_rate - before.pass_rate
 ```
@@ -461,7 +526,9 @@ directly:
 | `agg_version_diff` | agent version and category against the predecessor: pass-rate change, cases newly failing and newly passing |
 | `run_trace` | run: note, ground truth, output, every score with its detail, tool calls (for the trace view; query by `run_id`) |
 
-A version's predecessor is the version that first ran just before it. The case diff
+An agent version is an agent config run over one dataset, so the same agent on v1 and on
+v2 is two versions. A version's predecessor is the version on the same dataset that first
+ran just before it, so a version is only gated against one that saw the same notes. The case diff
 compares each version's latest suite run with its predecessor's, so rerunning a version
 does not count a case twice; dbt unit tests in `pipeline/models/serving/schema.yml`
 check that logic.
@@ -482,7 +549,7 @@ Two dbt tests compare each agent version with its predecessor and fail the build
 A failure logs a line naming what fell:
 
 ```
-REGRESSION: deterministic_pass_rate in dose_change fell from 70.4% to 27.8% (allowed drop 25.0 points), agent 2-38347564|e11e113a|ollama-cloud/gpt-oss:20b vs 1-7498cb04|3863a53a|ollama-cloud/gpt-oss:20b
+REGRESSION: deterministic_pass_rate in dose_change fell from 70.4% to 27.8% (allowed drop 25.0 points), agent 2-38347564|e11e113a|ollama-cloud/gpt-oss:20b|v1 vs 1-7498cb04|3863a53a|ollama-cloud/gpt-oss:20b|v1
 ```
 
 That one is agent v2, which copies the old dose from the med list it has just looked
@@ -516,10 +583,16 @@ while another process holds the file open, so the app can stay running through a
 Set `WAREHOUSE_PATH` to read a database other than `data/warehouse.duckdb`. Charts are
 SVG rendered on the server, with hover tooltips.
 
+![Overview: pass rate by version and by trap category, failing cases](docs/screenshots/overview.png)
+
+![Compare: agent 2 against agent 1, dose change down 34 points](docs/screenshots/compare.png)
+
+![Run trace: the summary kept the old Percocet dose, and the judge passed it anyway](docs/screenshots/trace.png)
+
 | Page | What it shows |
 |---|---|
 | Overview (`/`) | Whether the latest version is better or worse than the previous one, headline tiles, pass rate across versions, pass rate by category, failing cases, every version |
-| Compare (`/compare`) | Any two versions side by side: pass-rate change per category, test cases that newly fail and newly pass |
+| Compare (`/compare`) | Any two versions side by side: pass-rate change per category, test cases that newly fail and newly pass. Versions on different datasets are matched by case number (v1-006 with v2-006) |
 | Run trace (`/runs/<run_id>`) | One run: what went wrong, the note with record items highlighted, the record against the summary item by item, the judge's rationale, tokens, latency, tool calls |
 
 **Overview.** The verdict says worse if allergy recall fell or the pass rate dropped 5
@@ -537,3 +610,33 @@ Compare. Every allergy and medication on the record is highlighted in the note w
 appears: red if the summary missed it, blue if it found it. The found, missed and not
 on record flags use the scorers' own matching (`alignment` in `harness/src/scorers.ts`),
 so they always agree with the scores.
+
+## Design decisions
+
+**TypeScript for the agent and harness, Python for the data.** The agent is the kind of
+code a product team ships, and in most product teams that is TypeScript, so the harness sits
+beside it and imports its types. Synthea, FHIR wrangling and dbt live in the Python data
+ecosystem, so the data side stays there. The two meet at one contract, the trace event,
+which a test keeps identical on both sides.
+
+**Traces the harness writes itself, not an observability SDK.** One JSON line per run,
+validated before it is written, append-only, read by DuckDB in place. There is no service
+to run, no vendor schema to map, and every field the pipeline needs is there because the
+harness put it there. The ceiling is scale: past a few hundred thousand runs, load the
+files into a real table.
+
+**Deterministic scorers first, the judge second.** String matching against an answer key
+is cheap, the same every time, and explains itself ("missed lisinopril"). The judge
+covers what matching cannot: conditions written as "HTN", and whether the narrative is
+useful. The second-judge comparison shows why the order matters: the judge passed most of
+the stale doses the scorers caught.
+
+**Synthetic patients with planted traps.** Synthea gives a known answer for every patient
+and no privacy risk. Rendering the notes from the answer key means every trap is known by
+construction, so a failure can be traced to the trap that caused it.
+
+**Versions derived from content.** Prompt and agent versions are hashes, so a prompt edit
+can never be scored under the old version's name.
+
+**Regression gates as dbt tests.** A drop in a trap category fails the build the same way
+a broken key does, and the dashboard tables still build first so the failure can be read.
