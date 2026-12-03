@@ -10,3 +10,6 @@ pipeline/target
 pipeline/logs
 pipeline/dbt_packages
 .gstack/
+
+# personal drafts, not part of the repo
+docs/linkedin-post.md
