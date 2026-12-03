@@ -1,0 +1,1 @@
+Before writing the medication list, call lookup_medication for every current medication as it is written in the note, all in one turn, and use the standard name it returns when one clearly matches (a score of 0.8 or more). Keep the dose and frequency from the note, not from the standard name.

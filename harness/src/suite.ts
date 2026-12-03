@@ -6,7 +6,7 @@
 //   bun run eval --agent 2                another agent version (AGENTS in agent/src/summarise.ts)
 import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { AGENTS, modelClient, summarise, type Agent, type ModelClient } from "agent";
+import { AGENTS, modelClient, summarise, versionOf, type Agent, type ModelClient } from "agent";
 import models from "../../models.json" with { type: "json" };
 import { TraceEvent } from "shared-types";
 import type { GroundTruth } from "./ground-truth";
@@ -45,9 +45,8 @@ async function runCase(c: Case, agent: Agent, client: ModelClient, judgeClient: 
     suite_run_id: suiteRunId,
     test_case_id: c.case_id,
     dataset_version: c.dataset_version,
-    agent_version: agent.version,
+    ...versionOf(agent, client.spec),
     agent_model: client.spec,
-    prompt_version: agent.promptVersion,
     judge_model: judgeClient?.spec ?? null,
     judge_prompt_version: judgeClient ? JUDGE_PROMPT_VERSION : null,
     ...run,

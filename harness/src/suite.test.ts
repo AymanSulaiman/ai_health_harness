@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { ModelClient } from "agent";
+import { JUDGE_PROMPT_VERSION } from "./judge";
 import { readEvents, report, runSuite, type Case } from "./suite";
 
 const truth = {
@@ -74,7 +75,7 @@ test("judge scores sit beside the deterministic ones; a failing judge keeps thos
     },
   };
   const [ok, broken] = await runSuite({ cases: cases.slice(0, 2), client: fake().client, judge: judgeClient, suiteRunId: "s1", concurrency: 1, dir, log: () => {} });
-  expect(ok!).toMatchObject({ judge_model: "fake/judge", judge_prompt_version: "1", error: null });
+  expect(ok!).toMatchObject({ judge_model: "fake/judge", judge_prompt_version: JUDGE_PROMPT_VERSION, error: null });
   expect(ok!.scores.map((s) => s.scorer)).toContain("judge_omissions");
   expect(ok!.scores).toHaveLength(9);
   expect(broken!.error).toMatchObject({ stage: "score" });

@@ -94,8 +94,7 @@ test("token counts are null when the provider leaves them out", async () => {
 });
 
 const echo: Agent = {
-  version: "t",
-  promptVersion: "t",
+  name: "t",
   systemPrompt: "use the tool",
   tools: [{ spec: { name: "echo", description: "echo", parameters: {} }, run: ({ q }) => ({ heard: q }) }],
 };
@@ -132,4 +131,15 @@ test("past the tool budget, calls are refused with an error and count as failed 
   const failed = await summarise("the note", stuck.client, echo);
   expect(failed.error).toEqual({ stage: "parse", message: `after 2 attempts: kept calling tools past ${rounds} rounds` });
   asTrace(failed);
+});
+
+test("versions are derived: a prompt change is a new version, identical config the same one", async () => {
+  const { versionOf, AGENTS } = await import("./summarise");
+  const base = AGENTS["1"]!;
+  expect(versionOf(base, "m")).toEqual(versionOf({ ...base }, "m"));
+  const reworded = versionOf({ ...base, systemPrompt: base.systemPrompt + " Be brief." }, "m");
+  expect(reworded.prompt_version).not.toBe(versionOf(base, "m").prompt_version);
+  expect(reworded.agent_version).not.toBe(versionOf(base, "m").agent_version);
+  expect(versionOf(base, "other").agent_version).not.toBe(versionOf(base, "m").agent_version);
+  expect(versionOf(base, "m").agent_version).toStartWith("1-");
 });

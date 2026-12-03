@@ -280,8 +280,21 @@ It prints each summary with its latency and token counts; to score runs, use the
 `model` error, and a reply that does not validate is retried once with the problem
 pointed out, then returns a `parse` error with the last reply kept.
 
-Agent versions live in `AGENTS` in `agent/src/summarise.ts`, each with its own prompt
-and tools; the suite runner picks one with `--agent` (default 1):
+Agent versions live in `AGENTS` in `agent/src/summarise.ts`, each a name, a prompt and
+its tools; the suite runner picks one with `--agent` (default 1). Prompts are files:
+`agent/prompts/summarise.md`, plus `agent/prompts/lookup.md` appended for agent 2.
+
+Versions are derived, never bumped by hand (`versionOf`):
+
+- `prompt_version` is the first 8 hex characters of the SHA-256 of the system prompt.
+- `agent_version` is the agent's name plus a hash of the model, the prompt version, the
+  tool specs and the run limits, e.g. `1-7498cb04`.
+
+Edit a prompt and the next run is a new version; run the same config twice and both runs
+share one. The judge works the same way: `JUDGE_PROMPT_VERSION` hashes
+`harness/prompts/judge.md` and the verdict schema. Runs traced before this carry hand-set
+labels (`1`, `2`); `stg_trace_events` maps them to the versions their unchanged prompts
+hash to.
 
 | Agent | What it does |
 |---|---|
@@ -339,9 +352,8 @@ summary from 1 to 5, with a rationale, on:
 
 It sees the note, the patient's record and the summary. A grade of 4 or 5 passes; the
 value is the grade scaled to 0–1, and the detail holds the grade and rationale. The
-judge model and `JUDGE_PROMPT_VERSION` are written into every trace event, so a change to
-the judge can be told apart from a change to the agent: bump the version whenever the
-prompt or the rubric changes. Reasoning is turned off for the judge: `kimi-k2.6` reasons
+judge model and `JUDGE_PROMPT_VERSION` (a hash of the prompt and rubric) are written into
+every trace event, so a change to the judge can be told apart from a change to the agent. Reasoning is turned off for the judge: `kimi-k2.6` reasons
 for over a minute on this prompt, and Ollama Cloud drops a request after 60 seconds.
 
 ## Suite runner
@@ -428,8 +440,8 @@ with by_category as (
 select after.category, before.pass_rate as before, after.pass_rate as after, after.runs
 from by_category after
 join by_category before using (category)
-where before.agent_key = '1|1|ollama-cloud/gpt-oss:20b'
-  and after.agent_key = '2|2|ollama-cloud/gpt-oss:20b'
+where before.agent_key = '1-7498cb04|3863a53a|ollama-cloud/gpt-oss:20b'
+  and after.agent_key = '2-38347564|e11e113a|ollama-cloud/gpt-oss:20b'
   and after.pass_rate < before.pass_rate
 order by after.pass_rate - before.pass_rate
 ```
@@ -470,7 +482,7 @@ Two dbt tests compare each agent version with its predecessor and fail the build
 A failure logs a line naming what fell:
 
 ```
-REGRESSION: deterministic_pass_rate in dose_change fell from 70.4% to 27.8% (allowed drop 25.0 points), agent 2|2|ollama-cloud/gpt-oss:20b vs 1|1|ollama-cloud/gpt-oss:20b
+REGRESSION: deterministic_pass_rate in dose_change fell from 70.4% to 27.8% (allowed drop 25.0 points), agent 2-38347564|e11e113a|ollama-cloud/gpt-oss:20b vs 1-7498cb04|3863a53a|ollama-cloud/gpt-oss:20b
 ```
 
 That one is agent v2, which copies the old dose from the med list it has just looked

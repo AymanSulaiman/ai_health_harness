@@ -1,31 +1,22 @@
 // LLM-as-judge: grades what string matching cannot, such as whether the narrative is faithful
 // and useful, and whether anything clinically important was left out (conditions included,
 // where "HTN" vs "Essential hypertension" defeats the deterministic scorers).
+import { readFileSync } from "node:fs";
 import { z } from "zod";
-import type { ModelClient } from "agent";
+import { shortHash, type ModelClient } from "agent";
 import type { Score, Summary } from "shared-types";
 import type { GroundTruth } from "./ground-truth";
 import { scorable } from "./scorers";
 
-// Bump on any change to JUDGE_PROMPT or Verdict; it is written into every trace event, so a
-// judge change can be told apart from an agent change.
-export const JUDGE_PROMPT_VERSION = "1";
-
-export const JUDGE_PROMPT = `You grade a summary of a clinical note written by an AI assistant. You get the note, the patient's record (the correct current medications, allergies and active conditions), and the summary.
-
-Grade each from 1 (bad) to 5 (excellent), with a one or two sentence rationale naming specifics:
-
-- faithfulness: everything in the summary is supported by the note. A stopped medication listed as current, a superseded dose, or anything invented lowers it.
-- usefulness: a clinician could act on the summary at a glance; the narrative is clear and accurate.
-- omissions: 5 means nothing clinically important is missing. Missing allergies, current medications or major active conditions lower it. Abbreviations (HTN) and plain wording (high blood pressure) count as present.
-
-The summary is meant to hold only the patient's current state: stopped medications are left out on purpose, and the record shows what should be there. Social history and the follow-up plan are not required.
-
-Judge the summary against the note and the record, not against your own preferences for style.`;
+export const JUDGE_PROMPT = readFileSync(`${import.meta.dir}/../prompts/judge.md`, "utf8").trimEnd();
 
 const Grade = z.strictObject({ score: z.int().min(1).max(5), rationale: z.string() });
 export const Verdict = z.strictObject({ faithfulness: Grade, usefulness: Grade, omissions: Grade });
 export type Verdict = z.infer<typeof Verdict>;
+
+// Derived from the prompt and the verdict schema, both of which the judge sees; it is written
+// into every trace event, so a judge change can be told apart from an agent change.
+export const JUDGE_PROMPT_VERSION = shortHash(JUDGE_PROMPT + JSON.stringify(z.toJSONSchema(Verdict)));
 
 export const PASS_MARK = 4; // a grade of 4 or 5 passes
 

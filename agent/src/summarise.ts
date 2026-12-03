@@ -1,6 +1,8 @@
 // The summariser: the system under test. Reads one clinical note and returns a Summary,
 // plus everything the trace event needs about the run. It never throws: a failed model
 // call or an unusable reply comes back as `error`, so one bad case cannot stop a suite.
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { Summary, type RunError, type ToolCall, type TraceEvent } from "shared-types";
 import { lookup, lookupSpec, reference } from "./lookup";
 import { ModelError, type Message, type ModelClient, type ToolSpec } from "./model";
@@ -8,17 +10,11 @@ import { ModelError, type Message, type ModelClient, type ToolSpec } from "./mod
 /** A tool the agent can call: what the model sees, and what runs when it calls it. */
 export type Tool = { spec: ToolSpec; run: (args: Record<string, unknown>) => unknown };
 
-/** One version of the agent. Bump `version` for a code change and `promptVersion` for a prompt change. */
-export type Agent = { version: string; promptVersion: string; systemPrompt: string; tools: Tool[] };
+/** One version of the agent: a name for people, its prompt and tools. Versions are derived, see `versionOf`. */
+export type Agent = { name: string; systemPrompt: string; tools: Tool[] };
 
-const V1_PROMPT = `You are a clinical documentation assistant. Read the clinical note and summarise the patient's current state for a clinician.
-
-- medications: every medication the patient is taking now, with the dose and frequency now in effect. Leave out medications that have been stopped.
-- allergies: every allergy or intolerance mentioned anywhere in the note, with its reactions.
-- conditions: the patient's active conditions.
-- narrative: two or three sentences a clinician could read at a glance.
-
-Use only what the note says. If a dose or frequency is not stated, use null.`;
+const prompt = (file: string) => readFileSync(`${import.meta.dir}/../prompts/${file}`, "utf8").trimEnd();
+const SUMMARISE_PROMPT = prompt("summarise.md");
 
 const lookupMedication: Tool = {
   spec: lookupSpec,
@@ -28,20 +24,27 @@ const lookupMedication: Tool = {
   },
 };
 
-// ponytail: versions live here and are bumped by hand; KAN-17 decides how they are tracked
 export const AGENTS: Record<string, Agent> = {
-  "1": { version: "1", promptVersion: "1", systemPrompt: V1_PROMPT, tools: [] },
-  "2": {
-    version: "2",
-    promptVersion: "2",
-    systemPrompt: `${V1_PROMPT}
-
-Before writing the medication list, call lookup_medication for every current medication as it is written in the note, all in one turn, and use the standard name it returns when one clearly matches (a score of 0.8 or more). Keep the dose and frequency from the note, not from the standard name.`,
-    tools: [lookupMedication],
-  },
+  "1": { name: "1", systemPrompt: SUMMARISE_PROMPT, tools: [] },
+  "2": { name: "2", systemPrompt: `${SUMMARISE_PROMPT}\n\n${prompt("lookup.md")}`, tools: [lookupMedication] },
 };
 
-export const SYSTEM_PROMPT = V1_PROMPT;
+export const SYSTEM_PROMPT = SUMMARISE_PROMPT;
+
+/** First 8 hex characters of the SHA-256 of `text`. */
+export const shortHash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 8);
+
+/**
+ * The versions written into every trace event, derived so they cannot go stale:
+ * prompt_version is a hash of the system prompt; agent_version is the agent's name plus a
+ * hash of the model, the prompt version, the tool specs and the run limits. Any change
+ * to one of those is a new version; identical config always gives the same one.
+ */
+export function versionOf(agent: Agent, model: string): { agent_version: string; prompt_version: string } {
+  const prompt_version = shortHash(agent.systemPrompt);
+  const config = { model, prompt_version, tools: agent.tools.map((t) => t.spec), MAX_ATTEMPTS, MAX_TOOL_ROUNDS };
+  return { agent_version: `${agent.name}-${shortHash(JSON.stringify(config))}`, prompt_version };
+}
 
 export type AgentRun = Pick<
   TraceEvent,
