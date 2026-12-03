@@ -6,6 +6,22 @@ version summarises every note, deterministic scorers and an LLM judge grade the
 summaries, and a dbt pipeline turns the results into per-version rollups, regression
 gates and a dashboard.
 
+## Screenshots
+
+**Overview.** Pass rate per version and per trap category, and the cases that failed.
+
+![Overview: pass rate by version and by trap category, failing cases](docs/screenshots/overview.png)
+
+**Compare.** Agent 2 against agent 1: the medication lookup tool dropped the dose-change
+pass rate by 34 points, and the cases that flipped link to their traces.
+
+![Compare: agent 2 against agent 1, dose change down 34 points](docs/screenshots/compare.png)
+
+**Run trace.** One failing run: the note's plan cuts Percocet to 1 tablet, the summary
+kept 2, and the LLM judge still passed it on faithfulness.
+
+![Run trace: the summary kept the old Percocet dose, and the judge passed it anyway](docs/screenshots/trace.png)
+
 ## How it fits together
 
 ```mermaid
@@ -582,12 +598,6 @@ read-only connection and closes it, because DuckDB will not let `make transform`
 while another process holds the file open, so the app can stay running through an eval.
 Set `WAREHOUSE_PATH` to read a database other than `data/warehouse.duckdb`. Charts are
 SVG rendered on the server, with hover tooltips.
-
-![Overview: pass rate by version and by trap category, failing cases](docs/screenshots/overview.png)
-
-![Compare: agent 2 against agent 1, dose change down 34 points](docs/screenshots/compare.png)
-
-![Run trace: the summary kept the old Percocet dose, and the judge passed it anyway](docs/screenshots/trace.png)
 
 | Page | What it shows |
 |---|---|
