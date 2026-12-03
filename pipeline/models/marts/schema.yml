@@ -19,7 +19,7 @@ models:
       - name: dataset_version
         description: Dataset the case came from, e.g. v1.
       - name: agent_key
-        description: "agent_version|prompt_version|agent_model. Join to dim_agent_version."
+        description: "agent_version|prompt_version|agent_model|dataset_version. Join to dim_agent_version."
         data_tests:
           - not_null
           - relationships:
@@ -70,17 +70,21 @@ models:
         description: Tool calls the agent made.
 
   - name: dim_agent_version
-    description: "Grain: one row per agent version, meaning agent code, prompt and model together; a change to any is a new version."
+    description: "Grain: one row per agent version, meaning agent code, prompt, model and dataset together; a change to any is a new version."
     columns:
       - name: agent_key
-        description: "agent_version|prompt_version|agent_model."
+        description: "agent_version|prompt_version|agent_model|dataset_version."
         data_tests: [unique, not_null]
       - name: agent_version
-        description: AGENT_VERSION in agent/src/summarise.ts.
+        description: The agent's name plus a hash of its config (versionOf in agent/src/summarise.ts).
       - name: prompt_version
-        description: PROMPT_VERSION in agent/src/summarise.ts.
+        description: Hash of the agent's system prompt (versionOf in agent/src/summarise.ts).
       - name: agent_model
         description: Model spec from models.json, e.g. ollama-cloud/gpt-oss:20b.
+      - name: dataset_version
+        description: The test-case dataset the version ran over, e.g. v1.
+      - name: previous_agent_key
+        description: The version on the same dataset that first ran just before this one; null for the first.
       - name: first_run_at
         description: Earliest run of this version.
       - name: last_run_at
@@ -139,3 +143,19 @@ models:
         description: Allergies on the record.
       - name: condition_count
         description: Active conditions on the record.
+
+unit_tests:
+  - name: predecessor_is_the_previous_version_on_the_same_dataset
+    description: Agent a ran on v1, then b on v1, then a on v2; a on v2 has no predecessor, since no earlier version saw those notes.
+    model: dim_agent_version
+    given:
+      - input: ref('stg_trace_events')
+        rows:
+          - { agent_version: a, prompt_version: p, agent_model: m, dataset_version: v1, created_at: "2026-01-01 00:00:00+00" }
+          - { agent_version: b, prompt_version: p, agent_model: m, dataset_version: v1, created_at: "2026-01-02 00:00:00+00" }
+          - { agent_version: a, prompt_version: p, agent_model: m, dataset_version: v2, created_at: "2026-01-03 00:00:00+00" }
+    expect:
+      rows:
+        - { agent_key: "a|p|m|v1", previous_agent_key: null }
+        - { agent_key: "b|p|m|v1", previous_agent_key: "a|p|m|v1" }
+        - { agent_key: "a|p|m|v2", previous_agent_key: null }

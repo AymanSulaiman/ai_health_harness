@@ -231,10 +231,10 @@ def load(db: Path, truth: Path) -> tuple[list[dict], dict, dict]:
     return records, patients, stopped
 
 
-def write(cases: list[dict], out: Path = OUT) -> None:
+def write(cases: list[dict], out: Path = OUT, bump_hint: str = "bump VERSION in notes.py") -> None:
     text = "".join(json.dumps(case) + "\n" for case in cases)
     if out.exists() and out.read_text() != text:
-        sys.exit(f"{out} is frozen and these cases differ from it; bump VERSION in notes.py")
+        sys.exit(f"{out} is frozen and these cases differ from it; {bump_hint}")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text)
 

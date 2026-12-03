@@ -4,7 +4,7 @@ import { categoryRates, flippedCases, versions as loadVersions, type FlippedCase
 export const dynamic = "force-dynamic";
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
-const name = (v: Version) => `agent ${v.agent_version}, prompt ${v.prompt_version} · ${v.agent_model}`;
+const name = (v: Version) => `agent ${v.agent_version}, prompt ${v.prompt_version} · ${v.agent_model} · dataset ${v.dataset_version}`;
 const words = (s: string) => s.replaceAll("_", " ");
 
 /** Change in points, coloured and arrowed so it never relies on colour alone. */

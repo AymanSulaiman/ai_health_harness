@@ -8,10 +8,10 @@ models:
     description: "Grain: one row per agent version, over every run of it."
     columns:
       - name: agent_key
-        description: "agent_version|prompt_version|agent_model."
+        description: "agent_version|prompt_version|agent_model|dataset_version."
         data_tests: [unique, not_null]
       - name: previous_agent_key
-        description: The predecessor version, null for the first.
+        description: The predecessor version on the same dataset, null for the first.
       - name: mean_allergy_recall
         description: Mean share of allergies listed. Gate, any drop fails the build.
         data_tests:

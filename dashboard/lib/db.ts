@@ -32,6 +32,7 @@ export type Version = {
   agent_version: string;
   prompt_version: string;
   agent_model: string;
+  dataset_version: string;
   first_run_at: string;
   suite_count: number;
   run_count: number;
@@ -48,7 +49,7 @@ export type Version = {
 export const versions = () =>
   query<Version>(`
     select
-      agent_key, previous_agent_key, agent_version, prompt_version, agent_model,
+      agent_key, previous_agent_key, agent_version, prompt_version, agent_model, dataset_version,
       strftime(first_run_at, '%Y-%m-%d %H:%M') as first_run_at,
       suite_count::int as suite_count, run_count::int as run_count,
       pass_rate, deterministic_pass_rate, judge_pass_rate,
@@ -81,7 +82,10 @@ export type FlippedCase = {
   failed_after: string | null;
 };
 
-/** Cases whose result differs between two versions' latest suite runs. Keys come from versions(). */
+/**
+ * Cases whose result differs between two versions' latest suite runs. Keys come from versions().
+ * Cases are matched on their number, so v1-006 and its rewrite v2-006 compare across datasets.
+ */
 export const flippedCases = (before: string, after: string) =>
   query<FlippedCase>(`
     select
@@ -90,7 +94,7 @@ export const flippedCases = (before: string, after: string) =>
       coalesce(a.failed_scorers, 'error: ' || a.error_stage) as failed_before,
       coalesce(b.failed_scorers, 'error: ' || b.error_stage) as failed_after
     from serving.agg_version_case_result a
-    join serving.agg_version_case_result b using (test_case_id)
+    join serving.agg_version_case_result b on split_part(a.test_case_id, '-', 2) = split_part(b.test_case_id, '-', 2)
     where a.agent_key = ${literal(before)} and b.agent_key = ${literal(after)} and a.passed != b.passed
     order by b.test_case_id
   `);

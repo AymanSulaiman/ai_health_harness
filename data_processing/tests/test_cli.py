@@ -49,3 +49,11 @@ def test_a_failing_step_stops_the_pipeline(monkeypatch, calls):
     with pytest.raises(RuntimeError):
         run(monkeypatch)
     assert calls == []  # the second step never ran
+
+
+def test_realism_runs_only_by_name(monkeypatch, calls):
+    monkeypatch.setitem(cli.ON_DEMAND, "realism", lambda: calls.append("realism"))
+    run(monkeypatch)
+    assert calls == ["first", "second"]
+    run(monkeypatch, "realism")
+    assert calls[-1] == "realism"

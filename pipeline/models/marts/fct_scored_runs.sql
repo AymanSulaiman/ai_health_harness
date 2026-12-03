@@ -29,7 +29,7 @@ select
     runs.suite_run_id,
     runs.test_case_id,
     runs.dataset_version,
-    runs.agent_version || '|' || runs.prompt_version || '|' || runs.agent_model as agent_key,
+    runs.agent_version || '|' || runs.prompt_version || '|' || runs.agent_model || '|' || runs.dataset_version as agent_key,
     runs.judge_model || '|' || runs.judge_prompt_version as judge_key,
     runs.created_at,
     runs.error_stage,

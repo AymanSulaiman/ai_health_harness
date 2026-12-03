@@ -4,7 +4,7 @@
 import type { CategoryRate, Version } from "@/lib/db";
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
-const label = (v: Version) => `agent ${v.agent_version} · prompt ${v.prompt_version}`;
+const label = (v: Version) => `agent ${v.agent_version} · prompt ${v.prompt_version} · ${v.dataset_version}`;
 
 /** Pass rate per version, oldest to newest. One series, so the title names it and there is no legend. */
 export function PassRateLine({ versions }: { versions: Version[] }) {

@@ -58,15 +58,25 @@ export default async function Overview({ searchParams }: { searchParams: Promise
     failingCases(selected.agent_key),
   ]);
   const v = latestBefore && verdict(latest, latestBefore);
+  // the same agent config run over another dataset: how much the notes alone change the scores
+  const sameAgentElsewhere = all.findLast((x) => x.agent_version === latest.agent_version && x.agent_model === latest.agent_model && x.dataset_version !== latest.dataset_version);
 
   return (
     <div className="space-y-10">
       <section>
-        <p className="text-sm text-[var(--ink-2)]">Latest version · agent {latest.agent_version}, prompt {latest.prompt_version} · {latest.agent_model}</p>
+        <p className="text-sm text-[var(--ink-2)]">Latest version · agent {latest.agent_version}, prompt {latest.prompt_version} · {latest.agent_model} · dataset {latest.dataset_version}</p>
         <h1 className={`mt-1 text-3xl font-semibold ${v?.word === "Better" ? "text-[var(--good-text)]" : v?.word === "Worse" ? "text-[var(--critical)]" : ""}`}>
           {v ? `${v.word === "Better" ? "▲" : v.word === "Worse" ? "▼" : "●"} ${v.word} than the previous version` : "First version: nothing to compare yet"}
         </h1>
         {v && <p className="mt-1 text-[var(--ink-2)]">{v.why}</p>}
+        {!v && sameAgentElsewhere && (
+          <p className="mt-1 text-[var(--ink-2)]">
+            The first version on dataset {latest.dataset_version}.{" "}
+            <Link href={`/compare?before=${encodeURIComponent(sameAgentElsewhere.agent_key)}&after=${encodeURIComponent(latest.agent_key)}`} className="underline underline-offset-4">
+              Compare it with the same agent on dataset {sameAgentElsewhere.dataset_version}
+            </Link>
+          </p>
+        )}
         <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
           <Tile name="Pass rate" value={pct(latest.pass_rate)} change={latestBefore && points(latest.pass_rate, latestBefore.pass_rate)} />
           <Tile name="Allergy recall" value={pct(latest.mean_allergy_recall)} change={latestBefore && points(latest.mean_allergy_recall, latestBefore.mean_allergy_recall)} />
@@ -82,14 +92,14 @@ export default async function Overview({ searchParams }: { searchParams: Promise
 
       <section>
         <h2 className="text-lg font-semibold">Pass rate by version</h2>
-        <p className="text-sm text-[var(--ink-2)]">Oldest to newest; hover a point for the version.</p>
-        <div className="mt-3"><PassRateLine versions={all} /></div>
+        <p className="text-sm text-[var(--ink-2)]">On dataset {selected.dataset_version}, oldest to newest; hover a point for the version.</p>
+        <div className="mt-3"><PassRateLine versions={all.filter((x) => x.dataset_version === selected.dataset_version)} /></div>
       </section>
 
       <section>
         <h2 className="text-lg font-semibold">Pass rate by test category</h2>
         <p className="text-sm text-[var(--ink-2)]">
-          Agent {selected.agent_version}, prompt {selected.prompt_version}, worst first.
+          Agent {selected.agent_version}, prompt {selected.prompt_version}, dataset {selected.dataset_version}, worst first.
           {selectedBefore ? " The black tick is the previous version." : " No previous version to compare."}
         </p>
         <div className="mt-3"><CategoryBars rates={rates.filter((r) => r.agent_key === selected.agent_key)} previous={rates.filter((r) => r.agent_key === selectedBefore?.agent_key)} /></div>
@@ -98,7 +108,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
       <section>
         <h2 className="text-lg font-semibold">Failing cases ({failing.length})</h2>
         <p className="text-sm text-[var(--ink-2)]">
-          In the latest suite run of agent {selected.agent_version}, prompt {selected.prompt_version}. Open one to see why.
+          In the latest suite run of agent {selected.agent_version}, prompt {selected.prompt_version}, dataset {selected.dataset_version}. Open one to see why.
         </p>
         <div className="mt-2 overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -144,7 +154,7 @@ export default async function Overview({ searchParams }: { searchParams: Promise
                 <tr key={r.agent_key} className={`border-b border-[var(--grid)] ${r.agent_key === selected.agent_key ? "font-semibold" : ""}`}>
                   <td className="py-2 pr-4">
                     <Link href={`/?version=${encodeURIComponent(r.agent_key)}`} className="underline decoration-[var(--axis)] underline-offset-4 hover:decoration-[var(--ink)]">
-                      agent {r.agent_version}, prompt {r.prompt_version}
+                      agent {r.agent_version}, prompt {r.prompt_version}, dataset {r.dataset_version}
                     </Link>
                   </td>
                   <td className="py-2 pr-4 font-mono text-xs">{r.agent_model}</td>

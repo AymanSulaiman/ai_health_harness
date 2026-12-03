@@ -5,6 +5,7 @@ select
     v.agent_version,
     v.prompt_version,
     v.agent_model,
+    v.dataset_version,
     v.first_run_at,
     v.last_run_at,
     {{ run_metrics() }}
